@@ -23,10 +23,10 @@ const etherscan = axios.create({ timeout: 10000, maxContentLength: 1000000, maxR
 
 // Single-flight: concurrent cache misses share one in-flight upstream load
 // instead of each starting its own Etherscan loop.
-// Failure policy (C10 row 647): a refresh must finish within REFRESH_DEADLINE_MS (it is aborted, so a stalled
+// Failure policy: a refresh must finish within REFRESH_DEADLINE_MS (it is aborted, so a stalled
 // upstream holds one refresh, never more). After a failed refresh no new upstream refresh starts for that key for
 // FAILURE_BACKOFF_MS: callers get the last good value if it is under STALE_MAX_MS old, otherwise the error, at once.
-// ponytail: route responses built on a stale value are cached like fresh ones (600 s), so served data is at most
+// Route responses built on a stale value are cached like fresh ones (600 s), so served data is at most
 // STALE_MAX_MS + 600 s old; mark stale responses if that bound ever needs to be tighter.
 const REFRESH_DEADLINE_MS = Number(process.env.ETHERSCAN_REFRESH_DEADLINE_MS) || 30000;
 const FAILURE_BACKOFF_MS = Number(process.env.ETHERSCAN_FAILURE_BACKOFF_MS) || 60000;

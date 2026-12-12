@@ -44,14 +44,14 @@ test('concurrent cold requests share one upstream refresh and keep response valu
   assert.equal(home[0], 200); assert.match(home[1], /Live Circulating Supply of \$CGPT: 899,999,991/);
 });
 
-test('C10 row 647: 100 simultaneous requests on an empty cache make one nine-balance refresh and one supply call', async () => {
+test('100 simultaneous requests on an empty cache make one nine-balance refresh and one supply call', async () => {
   const get = await boot();
   const results = await Promise.all([...Array(100)].map(() => get('/supply')));
   assert.equal(calls, 10);
   assert.ok(results.every(r => r[0] === 200 && r[1] === '899999991'));
 });
 
-test('C10 row 647: once every cache entry expires, all routes hit together share one refresh', async () => {
+test('once every cache entry expires, all routes hit together share one refresh', async () => {
   const get = await boot();
   await Promise.all(routes.map(get));
   assert.equal(calls, 10);
@@ -61,7 +61,7 @@ test('C10 row 647: once every cache entry expires, all routes hit together share
   assert.ok(results.every(r => r[0] === 200));
 });
 
-test('C10 row 647: a failed refresh is negatively cached: serial requests during the backoff never call upstream', async () => {
+test('a failed refresh is negatively cached: serial requests during the backoff never call upstream', async () => {
   const get = await boot();
   mode = 'fail';
   assert.equal((await get('/totalsupply'))[0], 500);
@@ -75,7 +75,7 @@ test('C10 row 647: a failed refresh is negatively cached: serial requests during
   assert.equal(calls, afterFirst + 1 + 10);
 });
 
-test('C10 row 647: an Etherscan NOTOK answer is a failure, not a value', async () => {
+test('an Etherscan NOTOK answer is a failure, not a value', async () => {
   const get = await boot();
   mode = 'notok';
   assert.deepEqual(await get('/burn'), [500, 'Error fetching data']);
@@ -83,7 +83,7 @@ test('C10 row 647: an Etherscan NOTOK answer is a failure, not a value', async (
   assert.equal(calls, 1);
 });
 
-test('C10 row 647: a stalled upstream holds one call until the deadline, then serves the last good value', async () => {
+test('a stalled upstream holds one call until the deadline, then serves the last good value', async () => {
   const get = await boot();
   assert.deepEqual(await get('/totalsupply'), [200, '900000000']);
   calls = 0; mode = 'stall'; skew += 601000;
@@ -96,7 +96,7 @@ test('C10 row 647: a stalled upstream holds one call until the deadline, then se
   assert.equal(calls, 1);                     // still one call: cached or backing off
 });
 
-test('C10 row 647: with no good value yet, a stalled upstream answers 500 at the deadline', async () => {
+test('with no good value yet, a stalled upstream answers 500 at the deadline', async () => {
   const get = await boot();
   mode = 'stall';
   const started = realNow();
