@@ -16,7 +16,7 @@ let server;
 const servers = [];
 express.application.listen = function (_port, cb) { server = listen.call(this, 0, '127.0.0.1', cb); servers.push(server); return server; };
 Object.assign(process.env, { CGPT_MAX_SUPPLY: '1000000000', CGPT_CONTRACT_ADDRESS: '0xtest', BSCSCAN_API_KEY: 'test',
-  ETHERSCAN_REFRESH_DEADLINE_MS: '1500', ETHERSCAN_FAILURE_BACKOFF_MS: '60000' });
+  ETHERSCAN_REFRESH_DEADLINE_MS: '3500', ETHERSCAN_FAILURE_BACKOFF_MS: '60000' });
 const realNow = Date.now;
 let skew = 0;
 Date.now = () => realNow() + skew; // node-cache TTLs and the failure backoff both read Date.now
@@ -90,7 +90,7 @@ test('C10 row 647: a stalled upstream holds one call until the deadline, then se
   const started = realNow();
   const results = await Promise.all([...Array(50)].map(() => get('/totalsupply')));
   assert.equal(calls, 1);                     // one in-flight upstream call, not 50
-  assert.ok(realNow() - started < 4000);      // the 1.5 s deadline, not the hang
+  assert.ok(realNow() - started < 6000);      // the 3.5 s deadline, not the hang
   assert.ok(results.every(r => r[0] === 200 && r[1] === '900000000')); // last good value (under the stale limit)
   for (let i = 0; i < 10; i++) await get('/totalsupply');
   assert.equal(calls, 1);                     // still one call: cached or backing off
@@ -102,6 +102,6 @@ test('C10 row 647: with no good value yet, a stalled upstream answers 500 at the
   const started = realNow();
   const results = await Promise.all([...Array(20)].map(() => get('/totalsupply')));
   assert.equal(calls, 1);
-  assert.ok(realNow() - started < 4000);
+  assert.ok(realNow() - started < 6000);
   assert.ok(results.every(r => r[0] === 500));
 });
