@@ -22,15 +22,43 @@ const cache = new NodeCache({ stdTTL: 600 }); // Set the cache expiration time t
 const etherscan = axios.create({ timeout: 10000, maxContentLength: 1000000, maxRedirects: 0 });
 
 // Single-flight: concurrent cache misses share one in-flight upstream load
-// instead of each starting its own Etherscan loop. Failures are not cached.
+// instead of each starting its own Etherscan loop.
+// Failure policy: a refresh must finish within REFRESH_DEADLINE_MS (it is aborted, so a stalled
+// upstream holds one refresh, never more). After a failed refresh no new upstream refresh starts for that key for
+// FAILURE_BACKOFF_MS: callers get the last good value if it is under STALE_MAX_MS old, otherwise the error, at once.
+// Route responses built on a stale value are cached like fresh ones (600 s), so served data is at most
+// STALE_MAX_MS + 600 s old; mark stale responses if that bound ever needs to be tighter.
+const REFRESH_DEADLINE_MS = Number(process.env.ETHERSCAN_REFRESH_DEADLINE_MS) || 30000;
+const FAILURE_BACKOFF_MS = Number(process.env.ETHERSCAN_FAILURE_BACKOFF_MS) || 60000;
+const STALE_MAX_MS = Number(process.env.ETHERSCAN_STALE_MAX_MS) || 3600000;
 const inflight = new Map();
+// Etherscan answers errors and rate limits with HTTP 200 and a text result: that is a failed refresh, not a value.
+function numeric(response) {
+  const result = response?.data?.result;
+  if (!/^\d+$/.test(String(result))) throw new Error('Etherscan returned no numeric result');
+  return result;
+}
+const lastGood = new Map(); // key -> { at, value }
+const lastFailure = new Map(); // key -> { at, error }
+function fallback(key, error) {
+  const good = lastGood.get(key);
+  if (good && Date.now() - good.at < STALE_MAX_MS) return good.value;
+  throw error;
+}
 function cached(key, load) {
   const hit = cache.get(key);
   if (hit !== undefined) return Promise.resolve(hit);
+  const failed = lastFailure.get(key);
+  if (failed && Date.now() - failed.at < FAILURE_BACKOFF_MS) {
+    try { return Promise.resolve(fallback(key, failed.error)); } catch (e) { return Promise.reject(e); }
+  }
   if (!inflight.has(key)) {
-    inflight.set(key, load()
-      .then(value => { cache.set(key, value); return value; })
-      .finally(() => inflight.delete(key)));
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(new Error(`refresh exceeded ${REFRESH_DEADLINE_MS} ms`)), REFRESH_DEADLINE_MS);
+    inflight.set(key, load(ac.signal)
+      .then(value => { cache.set(key, value); lastGood.set(key, { at: Date.now(), value }); lastFailure.delete(key); return value; },
+        error => { lastFailure.set(key, { at: Date.now(), error }); return fallback(key, error); })
+      .finally(() => { clearTimeout(timer); inflight.delete(key); }));
   }
   return inflight.get(key);
 }
@@ -95,11 +123,10 @@ const contractAddresses = [
 
 
 async function getTotalSupply() {
-  return cached('totalSupply', async () => {
+  return cached('totalSupply', async signal => {
     try {
       const url = `https://api.etherscan.io/v2/api?chainid=56&module=stats&action=tokensupply&contractaddress=${cgptContractAddress}&apikey=${apiKey}`;
-      const response = await etherscan.get(url);
-      return response.data.result;
+      return numeric(await etherscan.get(url, { signal }));
     } catch (error) {
       console.error('Error fetching total supply:', error.message);
       throw error;
@@ -109,13 +136,13 @@ async function getTotalSupply() {
 
 // Balances of the excluded contracts, fetched sequentially (Etherscan rate limit) once per cache window.
 function fetchBalances() {
-  return cached('rawBalances', async () => {
+  return cached('rawBalances', async signal => {
     const balances = [];
     for (const { address, chain, type, wallet, name } of contractAddresses) {
       await new Promise(resolve => setTimeout(resolve, 250));
+      signal.throwIfAborted();
       const url = `https://api.etherscan.io/v2/api?chainid=56&module=account&action=tokenbalance&contractaddress=${cgptContractAddress}&address=${address}&tag=latest&apikey=${apiKey}`;
-      const response = await etherscan.get(url);
-      const balance = parseInt(response.data.result);
+      const balance = parseInt(numeric(await etherscan.get(url, { signal })));
       balances.push({ address, balance, chain, type, wallet, name });
     }
     return balances;
